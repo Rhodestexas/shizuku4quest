@@ -1,4 +1,4 @@
-package moe.shizuku.manager;
+package moe.shizuku.manager
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -10,9 +10,9 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.provider.Settings
 import android.provider.Settings.Global
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -22,10 +22,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,29 +42,29 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.Observer
-import com.topjohnwu.superuser.internal.UiThreadHandler.handler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.delay
@@ -74,89 +75,52 @@ import moe.shizuku.manager.adb.AdbKey
 import moe.shizuku.manager.adb.AdbMdns
 import moe.shizuku.manager.adb.AdbPairingClient
 import moe.shizuku.manager.adb.PreferenceAdbKeyStore
+import moe.shizuku.manager.management.ApplicationManagementActivity
+import moe.shizuku.manager.settings.SettingsActivity
 import moe.shizuku.manager.starter.Starter
 import rikka.shizuku.Shizuku
 
-
-@RequiresApi(Build.VERSION_CODES.O)
-fun String.runCommand(): String? {
-    try {
-        val context = application.applicationContext
-        val parts = this.split("\\s".toRegex())
-        val procbuild = ProcessBuilder(*parts.toTypedArray())
-            .directory(context.filesDir)
-            .redirectOutput(ProcessBuilder.Redirect.PIPE)
-            .redirectError(ProcessBuilder.Redirect.PIPE)
-        procbuild.environment().apply {
-            put("HOME", context.filesDir.path)
-            put("TMPDIR", context.cacheDir.path)
-        }
-        return procbuild.start().inputStream.bufferedReader().readText()
-    } catch(e: Exception) {
-        e.printStackTrace()
-        return null
-    }
-}
 fun SecureSettingsAllowed(context: Context): Boolean {
     val packageInfo: PackageInfo = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
-    val list: List<String>  = packageInfo.requestedPermissions!!.filterIndexed { index, permission ->
+    val list: List<String> = packageInfo.requestedPermissions!!.filterIndexed { index, _ ->
         (packageInfo.requestedPermissionsFlags[index] and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
     }
-    if (list.contains("android.permission.WRITE_SECURE_SETTINGS")) { return true } else {return false}
+    return list.contains("android.permission.WRITE_SECURE_SETTINGS")
 }
 
-fun launchActivityPage(activity:Activity, page:Int, withsettings:Boolean) {
-    val context = application
-    GlobalScope.launch {
-        if (withsettings)  {
-            delay(100)
-            val intent = Intent("com.android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
-
-            intent.setFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
-                        Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-            )
-            application.startActivity(intent)
-            delay(200)
-        }
-
-        val intentt = Intent(context, MainActivity::class.java)
-        intentt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        intentt.putExtra("page", page)
-        context.startActivity(intentt)
+fun launchActivityPage(activity: Activity, page: Int, withsettings: Boolean) {
+    val appContext = activity.applicationContext
+    if (withsettings) {
+        val settingsIntent = Intent("com.android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
+        settingsIntent.setFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
+                Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+        )
+        runCatching { appContext.startActivity(settingsIntent) }
     }
+    val intent = Intent(appContext, MainActivity::class.java)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    intent.putExtra("page", page)
+    appContext.startActivity(intent)
     activity.finishAndRemoveTask()
 }
 
-class StartService() : Service() {
-        @RequiresApi(Build.VERSION_CODES.R)
-        override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-            Thread {
-                val context = getApplicationContext();
-                val bootAdb = adbHandler(context)
-                Global.putLong(context.getContentResolver(), "adb_allowed_connection_time", 0L)
-                Global.putInt(context.getContentResolver(), "adb_wifi_enabled", 1);
-                bootAdb.startupSetup()
-            }.start()
-
-            return START_STICKY  // Consider using START_STICKY to restart the service if killed
-        }
-        override fun onBind(intent: Intent?): IBinder? {
-            return null  // We don't intend to bind to this service from other components
-        }
-}
-
-class LaunchService() : Service() {
+class StartService : Service() {
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Thread {
+            val context = applicationContext
+            val bootAdb = adbHandler(context)
+            Global.putLong(context.contentResolver, "adb_allowed_connection_time", 0L)
+            Global.putInt(context.contentResolver, "adb_wifi_enabled", 1)
+            bootAdb.startupSetup()
+        }.start()
 
+        return START_STICKY
+    }
 
-        return START_STICKY  // Consider using START_STICKY to restart the service if killed
-    }
-    override fun onBind(intent: Intent?): IBinder? {
-        return null  // We don't intend to bind to this service from other components
-    }
+    override fun onBind(intent: Intent?): IBinder? = null
 }
 
 class BootUpReceiver : BroadcastReceiver() {
@@ -164,48 +128,35 @@ class BootUpReceiver : BroadcastReceiver() {
     @SuppressLint("UnsafeProtectedBroadcastReceiver")
     override fun onReceive(context: Context, intent: Intent) {
         Log.i("AAAA", "startupsetup")
-        //val serviceIntent = Intent(context, StartService::class.java)
-        //context.startService(serviceIntent)
-        val intent = Intent(context, LaunchActivity::class.java)
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        val launchIntent = Intent(context, LaunchActivity::class.java)
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(launchIntent)
     }
 }
 
 var CustomColorScheme =
     darkColorScheme(
         background = Color(27, 43, 59, 255),
-        surface = Color(50,63,76,255),
-        error = Color(187,0,19,255),
-        onSurface = Color(240,244,245,255),
+        surface = Color(50, 63, 76, 255),
+        error = Color(187, 0, 19, 255),
+        onSurface = Color(240, 244, 245, 255),
     )
 
 class MainActivity : ComponentActivity() {
-    @SuppressLint("CoroutineCreationDuringComposition")
-    @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreate(savedInstanceState: Bundle?) {
         Starter.writeSdcardFiles(applicationContext)
         super.onCreate(savedInstanceState)
 
-        
+        val page = intent.getIntExtra("page", 0)
         setContent {
-            val page by remember { mutableStateOf(intent.getIntExtra("page", 0)) }
-
             MaterialTheme(colorScheme = CustomColorScheme) {
-                Surface (modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background)
-                {   
-                    if (page == 0) {
-                        mainPage()
-                    }
-                    if (page == 1) {
-                        PairingPage()
-                    }
-                    if (page == 2) {
-                        AUthPage()
-                    }
-                    if (page == 3) {
-                        SettingsPage()
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    when (page) {
+                        1 -> PairingPage()
+                        else -> mainPage()
                     }
                 }
             }
@@ -213,150 +164,106 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-fun AUthPage() {}
-
-@Composable
-fun SettingsPage() {
-    val activity = (LocalContext.current as Activity)
-    val context = LocalContext.current
-
-    val cardcolors = CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface)
-
-    val cardmodifier = Modifier
-        .wrapContentSize()
-        .fillMaxWidth()
-        .padding(20.dp, 10.dp)
-        .clip(RoundedCornerShape(100.dp))
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.align(Alignment.Center)) {
-
-            Card(modifier = cardmodifier, colors = cardcolors,
-                onClick = { launchActivityPage(activity, 3, true) },
-            ) {
-                Row(Modifier.padding(25.dp)) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            modifier = Modifier.align(Alignment.Center),
-                            text = "Settings"
-                        )
-                    }
-                    var checked by remember { mutableStateOf(true) }
-                    Switch(
-                        checked = checked,
-                        onCheckedChange = {
-                            checked = it
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-
-
-
-@SuppressLint("CoroutineCreationDuringComposition")
 @Composable
 fun mainPage() {
-    val activity = (LocalContext.current as Activity)
-    val context = LocalContext.current
+    val activity = LocalContext.current as Activity
+    val context = activity
     var isRunning by remember { mutableStateOf(Shizuku.pingBinder()) }
-    GlobalScope.launch {
+
+    LaunchedEffect(Unit) {
         while (true) {
-            delay(5)
-            val newValue = Shizuku.pingBinder()
-            withContext(Dispatchers.Main) {
-                isRunning = newValue  // Update the state of shizuku server on the main thread
-            }
+            delay(1000)
+            isRunning = Shizuku.pingBinder()
         }
     }
-
-    // PRESETS
 
     val cardcolors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface
     )
-
     val cardmodifier = Modifier
         .wrapContentSize()
         .fillMaxWidth()
         .padding(20.dp, 10.dp)
         .clip(RoundedCornerShape(100.dp))
 
-    // ------
-
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.align(Alignment.Center)) {
-            Card(modifier = cardmodifier, colors = cardcolors)
-            {
+            Card(modifier = cardmodifier, colors = cardcolors) {
                 Row(Modifier.padding(25.dp)) {
                     Icon(
                         imageVector = if (isRunning) Icons.Filled.Check else Icons.Filled.Warning,
-                        contentDescription = ""
+                        contentDescription = null
                     )
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             modifier = Modifier.align(Alignment.Center),
-                            text = if (isRunning) "Shizuku is running :D" else "Shizuku is not running D:"
+                            text = stringResource(
+                                if (isRunning) R.string.quest_status_running
+                                else R.string.quest_status_not_running
+                            )
                         )
                     }
                 }
             }
-            Card(modifier = cardmodifier, colors = cardcolors,
-                onClick = { launchActivityPage(activity, 3, true) },
+            Card(
+                modifier = cardmodifier,
+                colors = cardcolors,
+                onClick = {
+                    context.startActivity(Intent(context, SettingsActivity::class.java))
+                }
             ) {
                 Row(Modifier.padding(25.dp)) {
                     Icon(
                         imageVector = Icons.Filled.Build,
-                        contentDescription = "",
+                        contentDescription = null
                     )
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             modifier = Modifier.align(Alignment.Center),
-                            text = "Settings"
+                            text = stringResource(R.string.quest_settings)
                         )
                     }
                 }
             }
-
             if (isRunning) {
-                Card(modifier = cardmodifier, colors = cardcolors,
-                    onClick = {launchActivityPage(activity, 2, true)}
+                Card(
+                    modifier = cardmodifier,
+                    colors = cardcolors,
+                    onClick = {
+                        context.startActivity(Intent(context, ApplicationManagementActivity::class.java))
+                    }
                 ) {
                     Row(Modifier.padding(25.dp)) {
                         Icon(
                             imageVector = Icons.Filled.Build,
-                            contentDescription = "",
+                            contentDescription = null
                         )
                         Box(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 modifier = Modifier.align(Alignment.Center),
-                                text = "Authorized apps"
+                                text = stringResource(R.string.quest_authorized_apps)
                             )
                         }
                     }
                 }
             }
-
             Card(
-                modifier = cardmodifier,  colors = cardcolors,
-                onClick = {launchActivityPage(activity, 1, true)})
-            {
+                modifier = cardmodifier,
+                colors = cardcolors,
+                onClick = {
+                    launchActivityPage(activity, 1, true)
+                }
+            ) {
                 Row(Modifier.padding(25.dp)) {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = "",
+                        contentDescription = null
                     )
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             modifier = Modifier.align(Alignment.Center),
-                            text = "Start Pairing process"
+                            text = stringResource(R.string.quest_start_pairing)
                         )
                     }
                 }
@@ -366,18 +273,22 @@ fun mainPage() {
 }
 
 @RequiresApi(Build.VERSION_CODES.R)
-@SuppressLint("CoroutineCreationDuringComposition")
 @Composable
 fun PairingPage() {
-    val activity = (LocalContext.current as Activity)
+    val activity = LocalContext.current as Activity
     val context = LocalContext.current
-    val pairingAdb = adbHandler(context)
+    val pairingAdb = remember { adbHandler(context.applicationContext) }
+    val scope = rememberCoroutineScope()
 
     var code by remember { mutableStateOf("") }
     var showPairing by remember { mutableStateOf(false) }
+    var pairing by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    fun setPairing(state: Boolean) { showPairing = state } // state updater function
-    pairingAdb.startPairing { state -> setPairing(state)} // update port number
+    DisposableEffect(pairingAdb) {
+        pairingAdb.startPairing { state -> showPairing = state }
+        onDispose { pairingAdb.StopPairing() }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Card(
@@ -392,103 +303,159 @@ fun PairingPage() {
                 contentColor = MaterialTheme.colorScheme.onSurface
             )
         ) {
-            Column() {
-                Text(modifier = Modifier.padding(25.dp), text = "Scroll down, Enable and tap on \"Wireless debugging\" then tap on \" Pair device with pairing code\"")
+            Column {
+                Text(
+                    modifier = Modifier.padding(25.dp),
+                    text = stringResource(R.string.quest_pairing_instructions)
+                )
                 if (showPairing) {
                     TextField(
                         value = code,
                         onValueChange = { newValue ->
-                            if (newValue.isEmpty() || newValue.all { it.isDigit() }) {
+                            if (newValue.length <= 6 && newValue.all { it.isDigit() }) {
                                 code = newValue
+                                errorMessage = null
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
                         keyboardOptions = KeyboardOptions.Default.copy(keyboardType = KeyboardType.Number),
-                        textStyle = TextStyle(textAlign = TextAlign.Center)
+                        textStyle = TextStyle(textAlign = TextAlign.Center),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.quest_pairing_code_hint)) }
                     )
-
-                    Button(modifier = Modifier.align(Alignment.CenterHorizontally) , onClick = {
-                        GlobalScope.launch {
-                            finishPairing(code, pairingAdb.getPort())
-                            pairingAdb.StopPairing()
-                            delay(500)
-                            pairingAdb.startupSetup()
-                            delay(500)
-                            launchActivityPage(activity, 0, false)
-                        }
-                    }) {
-                        Text("run")
+                    errorMessage?.let { message ->
+                        Text(
+                            text = message,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 5.dp)
+                        )
                     }
+                    Row(modifier = Modifier.padding(20.dp)) {
+                        Button(
+                            onClick = {
+                                if (!pairing && code.isNotEmpty()) {
+                                    pairing = true
+                                    errorMessage = null
+                                    scope.launch {
+                                        val paired = finishPairing(code, pairingAdb.getPort())
+                                        if (!paired) {
+                                            pairing = false
+                                            errorMessage = context.getString(R.string.quest_pairing_failed)
+                                        } else {
+                                            pairingAdb.StopPairing()
+                                            pairingAdb.startupSetup()
+                                            delay(500)
+                                            launchActivityPage(activity, 0, false)
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !pairing
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (pairing) R.string.quest_pairing_in_progress
+                                    else R.string.quest_pairing_run
+                                )
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Button(
+                            onClick = {
+                                val intent = Intent("com.android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { context.startActivity(intent) }
+                            }
+                        ) {
+                            Text(stringResource(R.string.quest_open_developer_settings))
+                        }
+                    }
+                } else {
+                    Text(
+                        modifier = Modifier
+                            .padding(horizontal = 25.dp)
+                            .padding(bottom = 25.dp),
+                        text = stringResource(R.string.quest_pairing_waiting)
+                    )
                 }
             }
-
         }
-
     }
 }
 
-
 @SuppressLint("CustomSplashScreen")
 class LaunchActivity : ComponentActivity() {
-    @SuppressLint("CoroutineCreationDuringComposition")
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreate(savedInstanceState: Bundle?) {
         Starter.writeSdcardFiles(applicationContext)
         super.onCreate(savedInstanceState)
 
-        val context = getApplicationContext()
-        if(SecureSettingsAllowed(context)) {
+        val context = applicationContext
+        if (SecureSettingsAllowed(context)) {
             val serviceIntent = Intent(context, StartService::class.java)
             context.startService(serviceIntent)
         }
 
         setContent {
-            val activity = (LocalContext.current as? Activity)
-            var finished by remember { mutableStateOf(false) }
-            var label by remember { mutableStateOf("Launching Shizuku4quest") }
+            val activity = LocalContext.current as? Activity
+            var done by remember { mutableStateOf(false) }
+            var missingPermission by remember { mutableStateOf(false) }
 
             LaunchedEffect(Unit) {
-                if(!SecureSettingsAllowed(context)) {
-                    finished = true
-                    label = "Error, missing permission D:"
-                    delay(10)
+                if (!SecureSettingsAllowed(context)) {
+                    missingPermission = true
+                    done = true
+                    delay(1000)
                     activity?.finish()
+                    return@LaunchedEffect
                 }
-                while (true) {
-                    delay(5)
-                    if(Shizuku.pingBinder()) {
-                        finished = true
-                        label = "Launched :D"
-                        delay(10)
-                        activity?.finish()
-                    }
+                while (!Shizuku.pingBinder()) {
+                    delay(500)
                 }
+                done = true
+                delay(500)
+                activity?.finish()
             }
 
-            Box(modifier = Modifier
-                .fillMaxSize()
-                .background(color = CustomColorScheme.background)
+            val label = when {
+                missingPermission -> stringResource(R.string.quest_launch_missing_permission)
+                done -> stringResource(R.string.quest_launched)
+                else -> stringResource(R.string.quest_launching)
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(color = CustomColorScheme.background)
             ) {
                 Card(
                     modifier = Modifier
                         .wrapContentSize()
                         .align(Alignment.Center)
-                        .clip(RoundedCornerShape(30.dp))
-                    , colors = CardDefaults.cardColors(
+                        .clip(RoundedCornerShape(30.dp)),
+                    colors = CardDefaults.cardColors(
                         containerColor = CustomColorScheme.surface,
                         contentColor = CustomColorScheme.onSurface
                     )
                 ) {
                     Row {
-                        if(finished) {
-                            Text(modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .padding(10.dp), text = label)
+                        if (done) {
+                            Text(
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .padding(10.dp),
+                                text = label
+                            )
                         } else {
                             CircularProgressIndicator(modifier = Modifier.padding(10.dp))
-                            Text(modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .padding(10.dp), text = label)
+                            Text(
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .padding(10.dp),
+                                text = label
+                            )
                         }
                     }
                 }
@@ -503,20 +470,20 @@ class adbHandler(context: Context) {
     val PairPort = MutableLiveData<Int>()
     val adbMdns = AdbMdns(context, AdbMdns.TLS_PAIRING, PairPort)
     var PairingPort = 0
-    var observer = Observer<Int> { port -> }
-    var connectPort = 0
+    var observer = Observer<Int> { }
+    private val handler = Handler(Looper.getMainLooper())
 
     fun getPort(): Int {
         return PairingPort
     }
+
     @RequiresApi(Build.VERSION_CODES.R)
     fun startPairing(updateState: (Boolean) -> Unit) {
-
-        observer = Observer{ port ->
+        observer = Observer { port ->
             if (port in 0..65535) {
                 PairingPort = port
                 updateState(true)
-                Log.i("shizuku", "PAIRING PORT FOUND: " + port)
+                Log.i("shizuku", "PAIRING PORT FOUND: $port")
             } else {
                 updateState(false)
             }
@@ -530,6 +497,7 @@ class adbHandler(context: Context) {
 
         adbMdns.start()
     }
+
     @RequiresApi(Build.VERSION_CODES.R)
     fun StopPairing() {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -541,45 +509,26 @@ class adbHandler(context: Context) {
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    fun startConnecting() {
-        val adbPort = MutableLiveData<Int>()
-        val adbConnect = AdbMdns(context, AdbMdns.TLS_CONNECT, adbPort)
-
-        val ConnectObserver = Observer<Int> { port ->
-            if (port in 0..65535) {
-                Log.i(context.packageName, "port: " + port)
-                connectPort = port
-            }
-            //adbConnect.stop()
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            adbPort.observeForever(ConnectObserver)
-        } else {
-            handler.post { adbPort.observeForever(ConnectObserver) }
-        }
-
-        adbConnect.start()
-
-    }
-
-    @RequiresApi(Build.VERSION_CODES.R)
     fun startupSetup() {
         val adbPort = MutableLiveData<Int>()
         val adbConnect = AdbMdns(context, AdbMdns.TLS_CONNECT, adbPort)
         Log.i("AAAA", "launch")
         val ConnectObserver = Observer<Int> { port ->
             if (port in 0..65535) {
-                Log.i(context.packageName, "port: " + port)
-                Log.i("AAAA", "port: " + port)
+                Log.i(context.packageName, "port: $port")
+                Log.i("AAAA", "port: $port")
                 adbConnect.stop()
-                GlobalScope.launch() {
-                    while(true) {
-                        launchShizuku(port)
-                        delay(10000)
-                        if (Shizuku.pingBinder() != false) {break}
+                val appContext = context.applicationContext
+                GlobalScope.launch(Dispatchers.IO) {
+                    while (true) {
+                        launchShizuku(appContext, port)
+                        delay(10_000)
+                        if (Shizuku.pingBinder()) {
+                            break
+                        }
                     }
                 }
-                FirstLaunch(port)
+                FirstLaunch(appContext, port)
             }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -593,7 +542,30 @@ class adbHandler(context: Context) {
 }
 
 @RequiresApi(Build.VERSION_CODES.R)
-private fun finishPairing(code: String, port: Int) {
+private suspend fun finishPairing(code: String, port: Int): Boolean = withContext(Dispatchers.IO) {
+    val host = "127.0.0.1"
+
+    val key = try {
+        AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "shizuku")
+    } catch (e: Throwable) {
+        e.printStackTrace()
+        return@withContext false
+    }
+
+    val client = AdbPairingClient(host, port, code, key)
+    try {
+        client.start()
+    } catch (e: Throwable) {
+        e.printStackTrace()
+        false
+    } finally {
+        runCatching { client.close() }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.R)
+private fun launchShizuku(context: Context, port: Int) {
+    Log.i("AAAA", "LAUNCHING SHIZUKU")
     GlobalScope.launch(Dispatchers.IO) {
         val host = "127.0.0.1"
 
@@ -604,25 +576,8 @@ private fun finishPairing(code: String, port: Int) {
             return@launch
         }
 
-        AdbPairingClient(host, port, code, key).runCatching {
-            start()
-        }.onFailure {
-        }.onSuccess {
-        }
-    }
-
-}
-
-@RequiresApi(Build.VERSION_CODES.R)
-private fun launchShizuku(port: Int) {
-    Log.i("AAAA", "LAUNCHING SHIZUKU")
-    GlobalScope.launch(Dispatchers.IO) {
-        val host = "127.0.0.1"
-
-        val key = try {
-            AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "shizuku")
-        } catch (e: Throwable) {
-            e.printStackTrace()
+        if (!Starter.ensureSdcardFiles(context)) {
+            Log.e("shizuku", "starter files failed integrity check, refusing to run")
             return@launch
         }
 
@@ -636,11 +591,10 @@ private fun launchShizuku(port: Int) {
             it.printStackTrace()
         }
     }
-
 }
 
 @RequiresApi(Build.VERSION_CODES.R)
-private fun FirstLaunch(port: Int) {
+private fun FirstLaunch(context: Context, port: Int) {
     Log.i("AAAA", "LAUNCHING SHIZUKU")
     GlobalScope.launch(Dispatchers.IO) {
         val host = "127.0.0.1"
@@ -652,16 +606,19 @@ private fun FirstLaunch(port: Int) {
             return@launch
         }
 
+        if (!Starter.ensureSdcardFiles(context)) {
+            Log.e("shizuku", "starter files failed integrity check, refusing to run")
+            return@launch
+        }
+
         AdbClient(host, port, key).runCatching {
             connect()
-            shellCommand("pm grant moe.shizuku.privileged.api android.permission.WRITE_SECURE_SETTINGS") {}
-            shellCommand("pm grant moe.shizuku.privileged.api android.permission.RECEIVE_BOOT_COMPLETED") {}
+            shellCommand("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS") {}
+            shellCommand("pm grant ${context.packageName} android.permission.RECEIVE_BOOT_COMPLETED") {}
             shellCommand(Starter.sdcardCommand) {}
             close()
         }.onFailure {
             it.printStackTrace()
         }
     }
-
 }
-

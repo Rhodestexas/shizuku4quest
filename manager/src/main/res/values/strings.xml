@@ -166,4 +166,24 @@ With %1$s, in any terminal app, you can connect to and interact with the shell r
     <string name="dialog_requesting_legacy_message"><![CDATA[<b>%1$s</b> has modern Shizuku support, but it\'s requesting legacy Shizuku. This could because Shizuku is not running, please check in Shizuku app.<p>Legacy Shizuku has been deprecated since March 2019.]]></string>
     <string name="dialog_requesting_legacy_button_open_shizuku">Open Shizuku</string>
 
+    <!-- Quest / Shizuku4Quest -->
+    <string name="quest_status_running">Shizuku is running</string>
+    <string name="quest_status_not_running">Shizuku is not running</string>
+    <string name="quest_settings">Settings</string>
+    <string name="quest_authorized_apps">Authorized apps</string>
+    <string name="quest_start_pairing">Start pairing process</string>
+    <string name="quest_pairing_instructions">Scroll down, enable \"Wireless debugging\", then tap \"Pair device with pairing code\"</string>
+    <string name="quest_pairing_code_hint">Pairing code</string>
+    <string name="quest_pairing_waiting">Waiting for pairing service…</string>
+    <string name="quest_pairing_run">Pair</string>
+    <string name="quest_pairing_in_progress">Pairing…</string>
+    <string name="quest_pairing_failed">Pairing failed, please check the code and pairing service, then try again</string>
+    <string name="quest_open_developer_settings">Developer options</string>
+    <string name="quest_launching">Starting Shizuku4quest…</string>
+    <string name="quest_launched">Started</string>
+    <string name="quest_launch_missing_permission">Missing permission, please pair again</string>
+    <string name="quest_permission_request_message">Allow %1$s to use Shizuku?</string>
+    <string name="quest_permission_allow">Allow all the time</string>
+    <string name="quest_permission_deny">Deny</string>
+
 </resources>
